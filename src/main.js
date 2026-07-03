@@ -565,9 +565,9 @@ const UIManager={
     document.querySelectorAll('.symbol-btn').forEach(btn=>{
       btn.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});btn.addEventListener('mousedown',e=>e.preventDefault());
       btn.addEventListener('click',()=>{
-        if(btn.classList.contains('modifier')){const mod=btn.getAttribute('data-mod');if(mod==='esc'){if(!TerminalManager.panel?.classList.contains('hidden')&&Capacitor.isNativePlatform())PRootPlugin.writeData({sessionId:TerminalManager.activeSessionId,data:'\x1B'});else EditorManager.view.contentDOM.blur();return;}mods[mod]=!mods[mod];btn.classList.toggle('sticky-active',mods[mod]);return;}
+        if(btn.classList.contains('modifier')){const mod=btn.getAttribute('data-mod');if(mod==='esc'){if(!TerminalManager.panel?.classList.contains('hidden')&&isNative()&&PRootPlugin)try{PRootPlugin.writeData({sessionId:TerminalManager.activeSessionId,data:'\x1B'});}catch(e){}else EditorManager.view.contentDOM.blur();return;}mods[mod]=!mods[mod];btn.classList.toggle('sticky-active',mods[mod]);return;}
         const char=btn.textContent;
-        if(!TerminalManager.panel?.classList.contains('hidden')){const data=(mods.ctrl&&char.toLowerCase()==='c')?'\x03':char;if(Capacitor.isNativePlatform())PRootPlugin.writeData({sessionId:TerminalManager.activeSessionId,data});else TerminalManager.terminals[TerminalManager.activeSessionId]?.term.write(data);}
+        if(!TerminalManager.panel?.classList.contains('hidden')){const data=(mods.ctrl&&char.toLowerCase()==='c')?'\x03':char;if(isNative()&&PRootPlugin&&TerminalManager.prootAvailable)try{PRootPlugin.writeData({sessionId:TerminalManager.activeSessionId,data});}catch(e){}else{const s=TerminalManager.terminals[TerminalManager.activeSessionId];if(s){s.shellData.inputBuf+=data;s.term.write(data);}}}
         else EditorManager.insertText(char);
         if(mods.ctrl||mods.alt||mods.shift){mods={ctrl:false,alt:false,shift:false};document.querySelectorAll('.symbol-btn.modifier').forEach(b=>b.classList.remove('sticky-active'));}
       });
@@ -628,9 +628,10 @@ const UIManager={
     const stats=document.getElementById('profile-stats');
     if(stats){
       const files=Object.keys(FileManager.files||{});
+      const storageSize = (localStorage.getItem('codepocket_files')||'').length;
+      const storageTxt = storageSize > 1000 ? Math.round(storageSize/1024)+' KB' : '< 1 KB';
       stats.innerHTML='📁 Files: <strong>'+files.length+'</strong><br>'+
-        '💾 Storage: <strong>'+(localStorage.getItem('codepocket_files')||'').length>1000?
-        Math.round((localStorage.getItem('codepocket_files')||'').length/1024)+' KB':'< 1 KB'+'</strong><br>'+
+        '💾 Storage: <strong>'+storageTxt+'</strong><br>'+
         '🎨 Theme: <strong>'+(ThemeService.current||'catppuccin-mocha')+'</strong>';
     }
 

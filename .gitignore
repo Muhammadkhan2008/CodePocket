@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Native binaries (downloaded during CI build)
+public/native/*.bin
+public/native/proot_*
+public/native/loader_*
+public/native/loader32_*

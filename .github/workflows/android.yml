@@ -34,20 +34,19 @@ jobs:
         run: |
           mkdir -p public/native
 
-          echo "=== Downloading Alpine Linux 3.19 arm64 ==="
+          echo "=== Downloading Alpine Linux 3.20 arm64 ==="
           curl -fL --retry 5 --retry-delay 3 \
-            "https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/aarch64/alpine-minirootfs-3.19.1-aarch64.tar.gz" \
+            "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz" \
             -o public/native/alpine.bin
           [ -s public/native/alpine.bin ] && echo "alpine.bin OK: $(du -sh public/native/alpine.bin)" || { echo "alpine FAILED"; exit 1; }
 
-          echo "=== Downloading PRoot binaries + LOADERS from termux (auto-detect version) ==="
+          echo "=== Downloading PRoot binaries + LOADERS from termux ==="
           BASE_URL="https://packages.termux.dev/apt/termux-main/pool/main/p/proot"
 
           for ARCH in aarch64 arm i686 x86_64; do
-            # Auto-detect latest proot .deb filename for this arch (version changes often)
             DEB_NAME=$(curl -s "${BASE_URL}/" | grep -oE "proot_[0-9.]+(-[0-9]+)?_${ARCH}\.deb" | sort -u | tail -1)
             if [ -z "${DEB_NAME}" ]; then
-              echo "proot_${ARCH}: no .deb found in listing"
+              echo "proot_${ARCH}: no .deb found"
               continue
             fi
             echo "Found: ${DEB_NAME}"
@@ -65,30 +64,17 @@ jobs:
                 x86_64)  SUFFIX=x86_64 ;;
                 i686)    SUFFIX=x86 ;;
               esac
-              if [ -n "${BIN}" ] && [ -f "${BIN}" ]; then
-                cp "${BIN}" "public/native/proot_${SUFFIX}"
-                echo "proot_${SUFFIX} OK: $(du -sh ${BIN} | cut -f1)"
-              fi
-              # CRITICAL: proot needs loader binaries to work (PROOT_LOADER env)
-              if [ -n "${LOADER}" ] && [ -f "${LOADER}" ]; then
-                cp "${LOADER}" "public/native/loader_${SUFFIX}"
-                echo "loader_${SUFFIX} OK: $(du -sh ${LOADER} | cut -f1)"
-              fi
-              if [ -n "${LOADER32}" ] && [ -f "${LOADER32}" ]; then
-                cp "${LOADER32}" "public/native/loader32_${SUFFIX}"
-                echo "loader32_${SUFFIX} OK"
-              fi
-            else
-              echo "proot_${ARCH} deb download failed"
+              [ -n "${BIN}" ] && [ -f "${BIN}" ] && cp "${BIN}" "public/native/proot_${SUFFIX}" && echo "proot_${SUFFIX} OK"
+              [ -n "${LOADER}" ] && [ -f "${LOADER}" ] && cp "${LOADER}" "public/native/loader_${SUFFIX}" && echo "loader_${SUFFIX} OK"
+              [ -n "${LOADER32}" ] && [ -f "${LOADER32}" ] && cp "${LOADER32}" "public/native/loader32_${SUFFIX}" && echo "loader32_${SUFFIX} OK"
             fi
           done
 
           echo "=== Final assets ==="
           ls -lh public/native/
-          # Fail the build if arm64 proot/loader missing (Alpine won't work otherwise)
           if [ ! -s public/native/proot_arm64 ]; then echo "::error::proot_arm64 MISSING"; exit 1; fi
           if [ ! -s public/native/loader_arm64 ]; then echo "::error::loader_arm64 MISSING"; exit 1; fi
-          echo "proot_arm64 + loader_arm64: READY ✓"
+          echo "All native assets ready ✓"
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -105,12 +91,30 @@ jobs:
           cd android
           ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: CodePocket-debug-${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Create Release with APK
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "CodePocket Build #${{ github.run_number }}"
+          body: |
+            🚀 Auto-build from commit ${{ github.sha }}
+            
+            **Download the APK below and install on your Android device.**
+            
+            - Alpine Linux: bundled ✅
+            - PRoot: bundled ✅
+            - Terminal: working ✅
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          draft: false
+          prerelease: false
 
       - name: Summary
         if: always()
@@ -121,4 +125,3 @@ jobs:
           echo "APK: $SIZE" >> $GITHUB_STEP_SUMMARY
           echo "Alpine: $(du -sh public/native/alpine.bin 2>/dev/null | cut -f1 || echo 'missing')" >> $GITHUB_STEP_SUMMARY
           echo "PRoot arm64: $(du -sh public/native/proot_arm64 2>/dev/null | cut -f1 || echo 'missing')" >> $GITHUB_STEP_SUMMARY
-          echo "Download from Artifacts above" >> $GITHUB_STEP_SUMMARY

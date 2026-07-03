@@ -121,10 +121,21 @@ public class PRootPlugin extends Plugin {
                 File binSh = new File(ad, "bin/sh");
                 ProcessBuilder pb;
                 if (ready && proot.exists() && proot.length() > 1000 && binSh.exists()) {
-                    pb = new ProcessBuilder(proot.getAbsolutePath(),
-                        "--rootfs=" + ad.getAbsolutePath(),
-                        "--bind=/dev","--bind=/proc","--bind=/sys",
-                        "--cwd=/root","--kill-on-exit","/bin/sh","--login");
+                    List<String> cmd = new ArrayList<>();
+                    cmd.add(proot.getAbsolutePath());
+                    cmd.add("--rootfs=" + ad.getAbsolutePath());
+                    cmd.add("--bind=/dev");
+                    cmd.add("--bind=/proc");
+                    cmd.add("--bind=/sys");
+                    // Bind workspace for file access
+                    File wsDir = new File(fd, "workspace");
+                    if (!wsDir.exists()) wsDir.mkdirs();
+                    cmd.add("--bind=" + wsDir.getAbsolutePath() + ":/root/workspace");
+                    cmd.add("--cwd=/root");
+                    cmd.add("--kill-on-exit");
+                    cmd.add("/bin/sh");
+                    cmd.add("--login");
+                    pb = new ProcessBuilder(cmd);
                     emit(sid, "\u001B[32m\r\n  Alpine Linux Terminal - CodePocket\r\n  python3 | gcc | node | git\r\n\u001B[0m\r\n");
                 } else {
                     pb = new ProcessBuilder("/system/bin/sh");
@@ -139,6 +150,7 @@ public class PRootPlugin extends Plugin {
                 File loaderFile = new File(fd, "proot_loader");
                 if (loaderFile.exists()) env.put("PROOT_LOADER", loaderFile.getAbsolutePath());
                 env.put("PROOT_TMP_DIR", new File(fd, "alpine/tmp").getAbsolutePath());
+                env.put("PROOT_NO_SECCOMP", "1");
                 pb.redirectErrorStream(true);
                 Process proc = pb.start();
                 sessions.put(sid, proc);
