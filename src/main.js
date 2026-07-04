@@ -50,6 +50,21 @@ import { DebugService } from './services/debug-service.js';
 import { FTPService } from './services/ftp-service.js';
 import { StorageService } from './services/storage-service.js';
 import { ThemeService } from './services/theme-service.js';
+import { StreamLanguage } from "@codemirror/language";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { perl } from "@codemirror/legacy-modes/mode/perl";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { swift } from "@codemirror/legacy-modes/mode/swift";
+import { clojure } from "@codemirror/legacy-modes/mode/clojure";
+import { r } from "@codemirror/legacy-modes/mode/r";
+import { cobol } from "@codemirror/legacy-modes/mode/cobol";
+import { scheme } from "@codemirror/legacy-modes/mode/scheme";
+import { erlang } from "@codemirror/legacy-modes/mode/erlang";
+import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { pascal } from "@codemirror/legacy-modes/mode/pascal";
+import { fortran } from "@codemirror/legacy-modes/mode/fortran";
+import { haskell } from "@codemirror/legacy-modes/mode/haskell";
+
 
 const LANGUAGE_MAP={js:()=>javascript(),ts:()=>javascript({typescript:true}),jsx:()=>javascript({jsx:true}),tsx:()=>javascript({jsx:true,typescript:true}),html:()=>html(),css:()=>css(),cpp:()=>cpp(),c:()=>cpp(),py:()=>python(),python:()=>python(),json:()=>json(),md:()=>markdown(),markdown:()=>markdown(),java:()=>java(),rust:()=>rust(),rs:()=>rust(),go:()=>go(),php:()=>php(),sql:()=>sql(),yaml:()=>yaml(),yml:()=>yaml(),vue:()=>vue(),xml:()=>xml(),svg:()=>xml(),less:()=>less(),scss:()=>sass(),sass:()=>sass()};
 function detectLanguage(f=''){const ext=(f.split('.').pop()||'').toLowerCase();return(LANGUAGE_MAP[ext]||LANGUAGE_MAP['js'])();}
@@ -86,8 +101,43 @@ const FileManager={
   _bindEvents(){
     const $=id=>document.getElementById(id);
     $('action-new-file')?.addEventListener('click',()=>this.promptNewFile());
+    $('ai-floating-icon')?.addEventListener('click', () => {
+      document.querySelector('[data-panel="ai"]')?.click();
+    });
     $('welcome-new-file')?.addEventListener('click',()=>this.promptNewFile());
-    $('welcome-open-folder')?.addEventListener('click',()=>$('native-folder-picker').click());
+
+    $('ws-start-prev')?.addEventListener('click', () => {
+      $('welcome-screen').classList.add('hidden');
+      TerminalManager.print('Loaded previous workspace', 'success');
+    });
+    $('ws-new-proj')?.addEventListener('click', () => {
+      if(confirm('Start a new project? This will clear the current workspace.')) {
+        this.files = {};
+        this.activeFile = '';
+        this.renderSidebar();
+        if(EditorManager.view) EditorManager.view.dispatch({changes: {from: 0, to: EditorManager.view.state.doc.length, insert: ''}});
+        $('welcome-screen').classList.add('hidden');
+      }
+    });
+    $('ws-new-file')?.addEventListener('click', () => {
+      this.promptNewFile();
+    });
+    $('ws-extensions')?.addEventListener('click', () => {
+      ExtSettings.show();
+    });
+    $('ws-code-ai')?.addEventListener('click', () => {
+      document.querySelector('[data-panel="ai"]')?.click();
+    });
+    $('ws-settings')?.addEventListener('click', () => {
+      ExtSettings.show();
+    });
+    $('welcome-open-folder')?.addEventListener('click', () => {
+      if (isNative()) {
+        TerminalManager.print('In native app, workspace auto-syncs with Documents/CodePocketWorkspace', 'info');
+      } else {
+        $('native-folder-picker').click();
+      }
+    });
     $('action-save')?.addEventListener('click',()=>this.save());
     $('action-close')?.addEventListener('click',()=>this.closeFile());
     $('action-open-folder')?.addEventListener('click',()=>{$('native-folder-picker').click();$('dots-dropdown').classList.add('hidden');});
@@ -306,6 +356,47 @@ const JSShell={
   },
 };
 
+
+// ═══ CONSOLE MANAGER ═══
+const ConsoleManager={
+  panel:null, container:null, term:null, fitAddon:null,
+  init(){
+    this.panel=document.getElementById('console-panel');
+    this.container=document.getElementById('console-output');
+    if(!this.container)return;
+    this.container.innerHTML='';
+
+    this.term=new Terminal({
+      theme:{background:'#0d0d0d',foreground:'#f8f8f2'},
+      fontSize:14,fontFamily:'Fira Code, Consolas, monospace',
+      cursorBlink:false,scrollback:5000,
+      convertEol:true,
+    });
+    this.fitAddon=new FitAddon();
+    this.term.loadAddon(this.fitAddon);
+    const webLinksAddon=new WebLinksAddon();
+    this.term.loadAddon(webLinksAddon);
+    this.term.open(this.container);
+    this.term.writeln('CodePocket Output Console Initialized.');
+
+    document.getElementById('close-console-btn')?.addEventListener('click',()=>this.hide());
+  },
+  show(){
+    if(!this.panel)return;
+    this.panel.classList.remove('hidden');
+    setTimeout(()=>{ if(this.fitAddon) this.fitAddon.fit(); },100);
+  },
+  hide(){
+    if(this.panel) this.panel.classList.add('hidden');
+  },
+  print(msg){
+    if(this.term) this.term.writeln(msg);
+  },
+  clear(){
+    if(this.term) this.term.clear();
+  }
+};
+
 // ═══ TERMINAL MANAGER ═══
 const TerminalManager={
   panel:null,container:null,tabsContainer:null,terminals:{},activeSessionId:null,sessionCounter:0,
@@ -370,9 +461,25 @@ const TerminalManager={
     const shellData={inputBuf:'',histIndex:-1};
 
     term.onData(data=>{
-      // If native + PRoot available → send to real shell
+      // If native + PRoot available → local buffering since we lack PTY
       if(isNative()&&PRootPlugin&&this.prootAvailable){
-        try{PRootPlugin.writeData({sessionId,data});return;}catch(e){}
+        try{
+          const code = data.charCodeAt(0);
+          if (code === 13) { // Enter
+            term.write('\r\n');
+            PRootPlugin.writeData({sessionId, data: shellData.inputBuf + '\n'});
+            shellData.inputBuf = '';
+          } else if (code === 127 || code === 8) { // Backspace
+            if (shellData.inputBuf.length > 0) {
+              shellData.inputBuf = shellData.inputBuf.slice(0, -1);
+              term.write('\b \b');
+            }
+          } else if (code >= 32) {
+            shellData.inputBuf += data;
+            term.write(data);
+          }
+          return;
+        }catch(e){}
       }
 
       // JS Shell mode
@@ -893,26 +1000,45 @@ const CloudDeploy = {
 // ═══════════════════════════════════════════════
 const ExtSettings = {
   show() {
-    const existingModal = document.getElementById('ext-settings-modal');
+    const s = SettingsManager.load();
+    const shortcuts = ShortcutManager.getAll() || {};
+    const existingModal = document.querySelector('.ext-settings-modal');
     if (existingModal) existingModal.remove();
 
-    const s = SettingsManager.load();
-    const shortcuts = ShortcutManager.getAll();
-
     const modal = document.createElement('div');
-    modal.id = 'ext-settings-modal';
-    modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.8);z-index:9999;display:flex;align-items:center;justify-content:center;overflow-y:auto;';
+    modal.className = 'ext-settings-modal';
+    modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
 
-    modal.innerHTML = `
-      <div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:24px;width:95%;max-width:520px;max-height:90vh;overflow-y:auto;color:var(--text-primary);position:relative;">
+    modal.innerHTML = `<div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:24px;width:95%;max-width:520px;max-height:90vh;overflow-y:auto;color:var(--text-primary);position:relative;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
           <h2 style="margin:0;color:var(--accent)">⚙️ Settings</h2>
-          <button onclick="document.getElementById('ext-settings-modal').remove()" style="background:none;border:none;color:var(--text-primary);font-size:20px;cursor:pointer;">✕</button>
+          <button onclick="document.querySelector('.ext-settings-modal').remove()" style="background:none;border:none;color:var(--text-primary);font-size:20px;cursor:pointer;">✕</button>
         </div>
 
-        <!-- EDITOR -->
+        <h3 style="color:var(--accent);margin-top:20px;margin-bottom:10px;">Core Settings</h3>
+
         <div class="settings-section">
-          <h4 style="color:var(--accent);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">📝 Editor</h4>
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">📱 App Settings</h4>
+          <div class="settings-row">
+            <label>Auto Save Workspace</label>
+            <input type="checkbox" id="ext-auto-save" ${s.autoSave!==false?' checked':''}>
+          </div>
+          <div class="settings-row">
+            <label>Compact Sidebar</label>
+            <input type="checkbox" id="ext-compact" ${s.compact?' checked':''}>
+          </div>
+          <div class="settings-row">
+            <label>Workspace Management</label>
+            <div style="display:flex;gap:4px;">
+              <button id="ext-ws-export" style="background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:11px;">Export</button>
+              <button id="ext-ws-import-btn" style="background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;font-size:11px;">Import</button>
+              <input type="file" id="ext-ws-import" accept=".json" style="display:none;">
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section" style="margin-top:16px;">
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">📝 Editor Settings</h4>
           <div class="settings-row">
             <label>Font Size <span id="ext-font-size-val">${s.editorFontSize||14}</span>px</label>
             <input type="range" id="ext-font-size" min="8" max="32" value="${s.editorFontSize||14}" style="width:120px;">
@@ -923,17 +1049,15 @@ const ExtSettings = {
               <option value="'Fira Code', monospace" ${(s.fontFamily||'').includes('Fira')?' selected':''}>Fira Code</option>
               <option value="'JetBrains Mono', monospace" ${(s.fontFamily||'').includes('JetBrains')?' selected':''}>JetBrains Mono</option>
               <option value="'Cascadia Code', monospace" ${(s.fontFamily||'').includes('Cascadia')?' selected':''}>Cascadia Code</option>
-              <option value="Consolas, monospace" ${(s.fontFamily||'').includes('Consolas')?' selected':''}>Consolas</option>
-              <option value="'Courier New', monospace" ${(s.fontFamily||'').includes('Courier')?' selected':''}>Courier New</option>
               <option value="monospace" ${s.fontFamily==='monospace'?' selected':''}>System Monospace</option>
             </select>
           </div>
           <div class="settings-row">
             <label>Tab Size</label>
             <select id="ext-tab-size" style="background:var(--bg-base);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:4px 8px;">
-              <option value="2" ${s.tabSize===2?' selected':''}>2 spaces</option>
-              <option value="4" ${(s.tabSize===4||!s.tabSize)?' selected':''}>4 spaces</option>
-              <option value="8" ${s.tabSize===8?' selected':''}>8 spaces</option>
+              <option value="2" ${s.tabSize===2?' selected':''}>2</option>
+              <option value="4" ${(s.tabSize===4||!s.tabSize)?' selected':''}>4</option>
+              <option value="8" ${s.tabSize===8?' selected':''}>8</option>
             </select>
           </div>
           <div class="settings-row">
@@ -945,10 +1069,6 @@ const ExtSettings = {
             <input type="checkbox" id="ext-line-nums" ${s.lineNumbers!==false?' checked':''}>
           </div>
           <div class="settings-row">
-            <label>Auto Save</label>
-            <input type="checkbox" id="ext-auto-save" ${s.autoSave!==false?' checked':''}>
-          </div>
-          <div class="settings-row">
             <label>Bracket Pairs</label>
             <input type="checkbox" id="ext-brackets" ${s.brackets!==false?' checked':''}>
           </div>
@@ -958,9 +1078,8 @@ const ExtSettings = {
           </div>
         </div>
 
-        <!-- TERMINAL -->
         <div class="settings-section" style="margin-top:16px;">
-          <h4 style="color:var(--accent);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">💻 Terminal</h4>
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">💻 Terminal Settings</h4>
           <div class="settings-row">
             <label>Font Size <span id="ext-term-size-val">${s.termFontSize||14}</span>px</label>
             <input type="range" id="ext-term-size" min="8" max="24" value="${s.termFontSize||14}" style="width:120px;">
@@ -975,39 +1094,46 @@ const ExtSettings = {
           </div>
         </div>
 
-        <!-- APPEARANCE -->
         <div class="settings-section" style="margin-top:16px;">
-          <h4 style="color:var(--accent);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">🎨 Appearance</h4>
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">🌐 Preview Settings</h4>
+          <div class="settings-row">
+            <label>Localhost Port</label>
+            <input type="number" value="3000" style="background:var(--bg-base);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:4px 8px;width:80px;" disabled>
+          </div>
+          <div class="settings-row">
+            <button id="ext-deploy-btn" style="width:100%;background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:6px;cursor:pointer;">🚀 Cloud Deploy</button>
+          </div>
+        </div>
+
+        <h3 style="color:var(--accent);margin-top:24px;margin-bottom:10px;">Customization & Tools</h3>
+
+        <div class="settings-section" style="margin-top:16px;">
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">✨ Formatter</h4>
+          <div class="settings-row">
+            <label>Format on Save</label>
+            <input type="checkbox" disabled>
+          </div>
+        </div>
+
+        <div class="settings-section" style="margin-top:16px;">
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">🎨 Theme</h4>
           <div class="settings-row">
             <label>Quick Theme Toggle</label>
             <button onclick="ThemeService.apply(ThemeService.current==='github-light'?'catppuccin-mocha':'github-light', EditorManager.view); TerminalManager.print('Theme toggled','success');" style="background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:4px 10px;cursor:pointer;">🌙/☀️ Toggle</button>
           </div>
-          <div class="settings-row">
-            <label>Compact Sidebar</label>
-            <input type="checkbox" id="ext-compact" ${s.compact?' checked':''}>
+        </div>
+
+        <div class="settings-section" style="margin-top:16px;">
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">🧩 Plugins</h4>
+          <div class="settings-row" style="justify-content:center;color:var(--text-secondary);font-size:12px;">
+            No plugins installed.
           </div>
         </div>
 
-        <!-- KEYBOARD SHORTCUTS -->
         <div class="settings-section" style="margin-top:16px;">
-          <h4 style="color:var(--accent);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">⌨️ Keyboard Shortcuts</h4>
-          <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;">
-            ${Object.entries(shortcuts).filter(([id])=>!id.includes('2')).map(([id,s])=>`
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--bg-base);border-radius:4px;">
-                <span style="color:var(--text-secondary)">${id.replace(/-/g,' ')}</span>
-                <code style="background:var(--bg-editor);padding:2px 6px;border-radius:4px;color:var(--accent)">${s.keys}</code>
-              </div>`).join('')}
-          </div>
-        </div>
-
-        <!-- WORKSPACE -->
-        <div class="settings-section" style="margin-top:16px;">
-          <h4 style="color:var(--accent);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">💼 Workspace</h4>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="ext-ws-export" style="flex:1;background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:8px;cursor:pointer;font-size:12px;">📤 Export Workspace</button>
-            <button id="ext-ws-import-btn" style="flex:1;background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:8px;cursor:pointer;font-size:12px;">📥 Import Workspace</button>
-            <input type="file" id="ext-ws-import" accept=".json" style="display:none;">
-            <button id="ext-deploy-btn" style="flex:1;background:var(--accent);color:var(--bg-base);border:none;border-radius:6px;padding:8px;cursor:pointer;font-size:12px;font-weight:600;">🚀 Deploy</button>
+          <h4 style="color:var(--text-secondary);margin:0 0 12px;border-bottom:1px solid var(--border);padding-bottom:6px;">🤖 Language Servers (AI)</h4>
+          <div class="settings-row" style="justify-content:center;">
+            <button onclick="document.querySelector('[data-panel=\'ai\']')?.click(); document.querySelector('.ext-settings-modal').remove();" style="width:100%;background:var(--bg-hover);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:6px;cursor:pointer;">Configure AI Assistant</button>
           </div>
         </div>
 
@@ -1095,6 +1221,7 @@ const ExtSettings = {
   await FileManager.init();
   EditorManager.init();
   await TerminalManager.init();
+  ConsoleManager.init();
   UIManager.init();
   ShortcutManager.attach();
   WorkspaceSync.autoSave();
