@@ -1,3 +1,6 @@
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+const isNative = () => !!window.Capacitor?.isNative;
+
 // ==========================================
 // STORAGE SERVICE - localStorage + IndexedDB
 // ==========================================
@@ -48,6 +51,19 @@ export const StorageService = {
 
   async saveFile(path, content) {
     try {
+      if (isNative()) {
+        try {
+          await Filesystem.writeFile({
+            path: 'CodePocketWorkspace/' + path,
+            data: content,
+            directory: Directory.Documents,
+            encoding: Encoding.UTF8,
+            recursive: true
+          });
+        } catch(e) {
+          console.error('Capacitor Filesystem Write Error:', e);
+        }
+      }
       if (this.backend === 'indexeddb' && this.db) {
         await this._idbPut({ path, content, modified: Date.now() });
         // Also keep localStorage in sync as backup
@@ -95,6 +111,28 @@ export const StorageService = {
 
   async getAllFiles() {
     try {
+      if (isNative()) {
+        try {
+          const res = await Filesystem.readdir({
+            path: 'CodePocketWorkspace',
+            directory: Directory.Documents
+          });
+          const result = {};
+          for (const f of res.files) {
+            if (f.type === 'file') {
+              const fileData = await Filesystem.readFile({
+                path: 'CodePocketWorkspace/' + f.name,
+                directory: Directory.Documents,
+                encoding: Encoding.UTF8
+              });
+              result[f.name] = fileData.data;
+            }
+          }
+          if(Object.keys(result).length > 0) return result;
+        } catch(e) {
+          console.error('Capacitor Filesystem Read Error:', e);
+        }
+      }
       if (this.backend === 'indexeddb' && this.db) {
         const records = await this._idbGetAll();
         if (records.length > 0) {

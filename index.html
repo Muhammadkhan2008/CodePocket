@@ -194,7 +194,11 @@
                   <option value="openai">OpenAI (GPT)</option>
                   <option value="openrouter">OpenRouter (Free)</option>
                 </select>
-                <input type="password" id="ai-key-input" placeholder="API Key..." style="margin-top:6px;width:100%;background:var(--bg-base);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:6px;font-family:var(--font-ui);">
+                          <p style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.4; background: var(--bg-editor); padding: 6px; border-radius: 4px;">
+            <strong style="color: var(--accent);">Free users with signup get $2 free credit.</strong><br>
+            Without signup, use your own API key.
+          </p>
+          <input type="password" id="ai-key-input" placeholder="API Key..." style="margin-top:6px;width:100%;background:var(--bg-base);color:var(--text-primary);border:1px solid var(--border);border-radius:4px;padding:6px;font-family:var(--font-ui);">
                 <button id="ai-save-key-btn" class="primary-btn" style="margin-top:6px;">💾 Save Key</button>
               </div>
               <div id="ai-chat" class="chat-box" style="flex:1;overflow-y:auto;background:var(--bg-editor);border-radius:6px;padding:8px;min-height:100px;">
@@ -378,18 +382,38 @@
       <!-- Editor Canvas Area -->
       <main id="editor-area">
         
-        <!-- Welcome Screen -->
+                <!-- Welcome Screen -->
         <div id="welcome-screen" class="hidden">
           <h1>CodePocket</h1>
           <p>Code in your pocket.</p>
-          <div class="welcome-buttons">
-            <button id="welcome-open-folder" class="primary-btn">📁 Open Folder from Device</button>
-            <button id="welcome-new-file" class="secondary-btn">📄 New File</button>
+          <div class="welcome-buttons" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:500px;margin:20px auto;">
+            <button id="ws-start-prev" class="primary-btn" style="flex:1 1 45%;">🔄 Start Previous Project</button>
+            <button id="welcome-open-folder" class="primary-btn" style="flex:1 1 45%;">📁 Open Folder from Device</button>
+            <button id="ws-new-proj" class="secondary-btn" style="flex:1 1 45%;">🚀 New Project</button>
+            <button id="ws-new-file" class="secondary-btn" style="flex:1 1 45%;">📄 New File</button>
+            <button id="ws-extensions" class="secondary-btn" style="flex:1 1 45%;">🧩 Extensions</button>
+            <button id="ws-code-ai" class="secondary-btn" style="flex:1 1 45%;">🤖 Code AI</button>
+            <button id="ws-settings" class="secondary-btn" style="flex:1 1 45%;">⚙️ Settings</button>
           </div>
         </div>
 
-        <!-- The actual CodeMirror Editor -->
-        <div id="editor-container"></div>
+                <!-- The actual CodeMirror Editor -->
+        <div id="editor-container" style="position: relative;">
+          <!-- Floating AI Button -->
+          <button id="ai-floating-icon" title="Code AI Assistant" style="position: absolute; bottom: 20px; right: 20px; z-index: 100; background: var(--accent); color: var(--bg-base); border: none; border-radius: 50%; width: 50px; height: 50px; font-size: 24px; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; transition: transform 0.2s;">🤖</button>
+        </div>
+
+
+        <!-- Console Panel -->
+        <div id="console-panel" class="hidden" style="display:flex; flex-direction:column; background:var(--bg-panel); border-top:1px solid var(--border); position:absolute; bottom:0; left:0; right:0; height:40%;">
+          <div class="terminal-header" style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="display:flex; align-items:center; padding-left:10px; font-size:12px; font-weight:bold;">📟 Output Console</div>
+            <button id="close-console-btn" title="Close" class="icon-btn">▼</button>
+          </div>
+          <div id="console-output" style="flex:1; overflow:hidden;">
+            <!-- xterm.js mounts here for console -->
+          </div>
+        </div>
 
         <!-- Terminal / Output Panel -->
         <div id="terminal-panel" class="hidden" style="display:flex; flex-direction:column;">
