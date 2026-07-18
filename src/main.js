@@ -598,7 +598,24 @@ const UIManager={
     const sendMsg=async()=>{
       const input=document.getElementById('ai-input');const msg=input?.value?.trim();if(!msg)return;input.value='';
       const chat=document.getElementById('ai-chat');
-      if(chat){chat.innerHTML+='<div style="background:var(--bg-hover);border-radius:8px;padding:8px 12px;margin:6px 0;max-width:85%;margin-left:auto;font-size:13px;"><strong style="color:var(--accent)">You:</strong> '+msg+'</div>';chat.innerHTML+='<div id="ai-typing" style="color:var(--text-muted);font-size:12px;padding:4px 8px">⏳ Thinking...</div>';chat.scrollTop=chat.scrollHeight;}
+      if(chat){
+        const userDiv = document.createElement('div');
+        userDiv.style.cssText = 'background:var(--bg-hover);border-radius:8px;padding:8px 12px;margin:6px 0;max-width:85%;margin-left:auto;font-size:13px;';
+        const strongEl = document.createElement('strong');
+        strongEl.style.color = 'var(--accent)';
+        strongEl.textContent = 'You: ';
+        userDiv.appendChild(strongEl);
+        userDiv.appendChild(document.createTextNode(msg));
+        chat.appendChild(userDiv);
+
+        const typingDiv = document.createElement('div');
+        typingDiv.id = 'ai-typing';
+        typingDiv.style.cssText = 'color:var(--text-muted);font-size:12px;padding:4px 8px';
+        typingDiv.textContent = '⏳ Thinking...';
+        chat.appendChild(typingDiv);
+
+        chat.scrollTop=chat.scrollHeight;
+      }
       const result=await AIService.chat(msg,FileManager.getCurrentContent());
       document.getElementById('ai-typing')?.remove();
       if(chat){const div=document.createElement('div');div.style.cssText='background:var(--bg-base);border-radius:8px;padding:8px 12px;margin:6px 0;max-width:95%;font-size:13px;border:1px solid var(--border);';if(result.ok){const formatted=result.reply.replace(/```(\w*)\n?([\s\S]*?)```/g,(_,l,c)=>'<pre style="background:var(--bg-editor);padding:8px;border-radius:4px;overflow-x:auto;margin:6px 0;font-size:12px;">'+c.trim()+'</pre>');div.innerHTML='<strong style="color:#a6e3a1">AI:</strong> '+formatted;const ib=document.createElement('button');ib.textContent='Insert to Editor';ib.style.cssText='background:var(--accent);color:var(--bg-base);border:none;padding:4px 8px;border-radius:4px;font-size:11px;cursor:pointer;margin-top:6px;';ib.addEventListener('click',()=>{const m=result.reply.match(/```[\w]*\n?([\s\S]*?)```/);EditorManager.insertText(m?m[1].trim():result.reply);TerminalManager.print('Inserted!','success');});div.appendChild(ib);}else div.innerHTML='<span style="color:#f38ba8">❌ '+result.error+'</span>';chat.appendChild(div);chat.scrollTop=chat.scrollHeight;}
