@@ -798,19 +798,56 @@ const CloudDeploy = {
         return r.json();
       };
 
-      // Get or create gh-pages branch
+      // Get branch info
       let branchSha = '';
+      let baseTreeSha;
       try {
         const br = await api('GET', '/repos/'+owner+'/'+repo+'/git/ref/heads/main');
         branchSha = br.object?.sha || '';
+        if (branchSha) {
+          const commit = await api('GET', '/repos/'+owner+'/'+repo+'/git/commits/'+branchSha);
+          baseTreeSha = commit.tree?.sha;
+        }
       } catch(e){}
 
-      // Push files
-      for(const [filename, content] of Object.entries(files)) {
-        const info = await api('GET', '/repos/'+owner+'/'+repo+'/contents/'+filename).catch(()=>({}));
-        const body = {message:'Deploy: '+filename, content:btoa(unescape(encodeURIComponent(content))), branch:'main'};
-        if(info.sha) body.sha = info.sha;
-        await api('PUT', '/repos/'+owner+'/'+repo+'/contents/'+filename, body);
+      // 1. Create blobs concurrently
+      const tree = await Promise.all(Object.entries(files).map(async ([filename, content]) => {
+        const blob = await api('POST', '/repos/'+owner+'/'+repo+'/git/blobs', {
+          content: btoa(unescape(encodeURIComponent(content))),
+          encoding: 'base64'
+        });
+        return {
+          path: filename,
+          mode: '100644',
+          type: 'blob',
+          sha: blob.sha
+        };
+      }));
+
+      // 2. Create new tree
+      const treePayload = { tree };
+      if (baseTreeSha) treePayload.base_tree = baseTreeSha;
+      const newTree = await api('POST', '/repos/'+owner+'/'+repo+'/git/trees', treePayload);
+
+      // 3. Create commit
+      const commitPayload = {
+        message: 'Deploy via CodePocket',
+        tree: newTree.sha,
+        parents: branchSha ? [branchSha] : []
+      };
+      const newCommit = await api('POST', '/repos/'+owner+'/'+repo+'/git/commits', commitPayload);
+
+      // 4. Update or create branch reference
+      if (branchSha) {
+        await api('PATCH', '/repos/'+owner+'/'+repo+'/git/refs/heads/main', {
+          sha: newCommit.sha,
+          force: true
+        });
+      } else {
+        await api('POST', '/repos/'+owner+'/'+repo+'/git/refs', {
+          ref: 'refs/heads/main',
+          sha: newCommit.sha
+        });
       }
 
       // Enable GitHub Pages
