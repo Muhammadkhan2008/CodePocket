@@ -39,9 +39,11 @@ export const StorageService = {
       const lsData = localStorage.getItem('codepocket_files');
       if (lsData && this.backend === 'indexeddb') {
         const files = JSON.parse(lsData);
-        for (const [path, content] of Object.entries(files)) {
-          await this._idbPut({ path, content, modified: Date.now() });
-        }
+        await Promise.all(
+          Object.entries(files).map(([path, content]) =>
+            this._idbPut({ path, content, modified: Date.now() })
+          )
+        );
       }
     } catch(e) {}
   },
