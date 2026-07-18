@@ -7,11 +7,15 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
-    "sync": "npx cap sync"
+    "sync": "npx cap sync",
+    "test": "vitest run"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.5",
+    "jsdom": "^29.1.1",
     "typescript": "~6.0.2",
-    "vite": "^8.0.12"
+    "vite": "^8.0.12",
+    "vitest": "^4.1.10"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
