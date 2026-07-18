@@ -28,3 +28,4 @@ public/native/*.bin
 public/native/proot_*
 public/native/loader_*
 public/native/loader32_*
+coverage/
