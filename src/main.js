@@ -216,6 +216,278 @@ const EditorManager={
 };
 
 // ═══ JS SHELL EMULATOR (works always, no Alpine needed) ═══
+const JSShellCommands = {
+  ls: (shell, args) => {
+    const all = Object.keys(FileManager.files || {});
+    const longFmt = args.includes('-l') || args.includes('-la') || args.includes('-al');
+    if (!all.length) return '\x1b[90m(empty - use: touch file.js)\x1b[0m';
+    if (longFmt) {
+      return all.map(f => {
+        const sz = (FileManager.files[f] || '').length;
+        return '\x1b[90m-rw-r--r-- 1 coder coder ' + String(sz).padStart(6) + '\x1b[0m \x1b[36m' + f + '\x1b[0m';
+      }).join('\r\n');
+    } else {
+      return all.map(f => {
+        const ext = (f.split('.').pop() || '').toLowerCase();
+        const icons = { js: '🟨', ts: '🔷', html: '🌐', css: '🎨', py: '🐍', java: '☕', cpp: '⚙️', c: '⚙️', md: '📝', json: '📋', go: '🐹', rs: '🦀', php: '🐘', sql: '🗄️', sh: '📜', vue: '💚' };
+        return '\x1b[36m' + (icons[ext] || '📄') + ' ' + f + '\x1b[0m';
+      }).join('  ');
+    }
+  },
+  dir: (shell, args) => JSShellCommands.ls(shell, args),
+  pwd: (shell, args) => shell.cwd,
+  cd: (shell, args) => {
+    const d = args[0] || '/';
+    if (d === '..') {
+      shell.cwd = shell.cwd.split('/').slice(0, -1).join('/') || '/';
+    } else if (d === '~' || d === '/') {
+      shell.cwd = '/';
+    } else {
+      shell.cwd = d.startsWith('/') ? d : (shell.cwd === '/' ? '/' : shell.cwd + '/') + d;
+    }
+    shell.env.PWD = shell.cwd;
+    return '';
+  },
+  cat: (shell, args) => {
+    const fname = args[0] || '';
+    const real = shell._resolve(fname);
+    if (real !== null) return FileManager.files[real];
+    return '\x1b[31mcat: ' + fname + ': No such file\x1b[0m';
+  },
+  echo: (shell, args) => {
+    let text = args.join(' ');
+    text = text.replace(/\$(\w+)/g, (m, k) => shell.env[k] || '');
+    if (args.includes('>') || args.includes('>>')) {
+      const idx = args.findIndex(a => a === '>' || a === '>>');
+      const fn = args[idx + 1];
+      const content = args.slice(0, idx).join(' ');
+      if (fn) {
+        const append = args[idx] === '>>';
+        FileManager.files[fn] = (append && FileManager.files[fn] ? FileManager.files[fn] + '\n' : '') + content;
+        FileManager.renderSidebar?.();
+        return '\x1b[32mWrote to ' + fn + '\x1b[0m';
+      }
+    }
+    return text;
+  },
+  touch: (shell, args) => {
+    const fn = args[0];
+    if (!fn) return '\x1b[31mUsage: touch <file>\x1b[0m';
+    if (!(fn in FileManager.files)) FileManager.files[fn] = '';
+    FileManager.renderSidebar?.();
+    return '\x1b[32mCreated ' + fn + '\x1b[0m';
+  },
+  mkdir: (shell, args) => '\x1b[90mmkdir: virtual FS is flat (files only)\x1b[0m',
+  cp: (shell, args) => {
+    const [s, d] = args;
+    const real = shell._resolve(s);
+    if (real === null) return '\x1b[31mcp: ' + s + ': not found\x1b[0m';
+    FileManager.files[d] = FileManager.files[real];
+    FileManager.renderSidebar?.();
+    return '\x1b[32mCopied ' + s + ' -> ' + d + '\x1b[0m';
+  },
+  mv: (shell, args) => {
+    const [s, d] = args;
+    const real = shell._resolve(s);
+    if (real === null) return '\x1b[31mmv: ' + s + ': not found\x1b[0m';
+    FileManager.files[d] = FileManager.files[real];
+    delete FileManager.files[real];
+    FileManager.renderSidebar?.();
+    return '\x1b[32mMoved ' + s + ' -> ' + d + '\x1b[0m';
+  },
+  rm: (shell, args) => {
+    const f = args[0];
+    if (!f) return '\x1b[31mUsage: rm <file>\x1b[0m';
+    const real = shell._resolve(f);
+    if (real !== null) {
+      delete FileManager.files[real];
+      FileManager.renderSidebar?.();
+      return '\x1b[32mDeleted ' + f + '\x1b[0m';
+    }
+    return '\x1b[31mrm: ' + f + ': not found\x1b[0m';
+  },
+  del: (shell, args) => JSShellCommands.rm(shell, args),
+  grep: (shell, args) => {
+    const pat = args[0];
+    const fn = args[1];
+    if (!pat) return '\x1b[31mUsage: grep <pattern> [file]\x1b[0m';
+    const search = (name, txt) => {
+      const m = [];
+      txt.split('\n').forEach((l, i) => {
+        if (l.includes(pat)) m.push('\x1b[36m' + name + ':' + (i + 1) + '\x1b[0m: ' + l.replace(pat, '\x1b[33m' + pat + '\x1b[0m'));
+      });
+      return m;
+    };
+    let res = [];
+    if (fn) {
+      const real = shell._resolve(fn);
+      if (real !== null) res = search(fn, FileManager.files[real]);
+    } else {
+      Object.entries(FileManager.files).forEach(([n, t]) => res.push(...search(n, t)));
+    }
+    return res.length ? res.join('\r\n') : '\x1b[90m(no matches)\x1b[0m';
+  },
+  wc: (shell, args) => {
+    const fn = args[0];
+    const real = shell._resolve(fn);
+    if (real === null) return '\x1b[31mwc: ' + fn + ': not found\x1b[0m';
+    const t = FileManager.files[real];
+    return '  ' + t.split('\n').length + ' lines  ' + t.split(/\s+/).filter(Boolean).length + ' words  ' + t.length + ' chars  ' + fn;
+  },
+  head: (shell, args) => {
+    const fn = args[args.length - 1];
+    const real = shell._resolve(fn);
+    if (real === null) return '\x1b[31mhead: not found\x1b[0m';
+    return FileManager.files[real].split('\n').slice(0, 10).join('\r\n');
+  },
+  tail: (shell, args) => {
+    const fn = args[args.length - 1];
+    const real = shell._resolve(fn);
+    if (real === null) return '\x1b[31mtail: not found\x1b[0m';
+    return FileManager.files[real].split('\n').slice(-10).join('\r\n');
+  },
+  find: (shell, args) => {
+    const pat = args[0] || '';
+    return Object.keys(FileManager.files).filter(f => f.includes(pat)).map(f => './' + f).join('\r\n') || '\x1b[90m(none)\x1b[0m';
+  },
+  date: (shell, args) => new Date().toString(),
+  whoami: (shell, args) => 'coder',
+  hostname: (shell, args) => 'codepocket',
+  uname: (shell, args) => 'CodePocket JSShell 2.0 (' + (isNative() ? 'Android' : 'Web') + ')',
+  history: (shell, args) => shell.history.slice(0, 20).map((h, i) => '  ' + (i + 1) + '  ' + h).join('\r\n'),
+  alias: (shell, args) => {
+    if (!args.length) return Object.entries(shell.aliases).map(([k, v]) => k + '=' + v).join('\r\n') || '\x1b[90m(no aliases)\x1b[0m';
+    const [k, ...v] = args.join(' ').split('=');
+    shell.aliases[k.trim()] = v.join('=').replace(/^['"]|['"]$/g, '');
+    return '\x1b[32malias set\x1b[0m';
+  },
+  export: (shell, args) => {
+    const [k, ...v] = args.join(' ').split('=');
+    if (k) shell.env[k.trim()] = v.join('=');
+    return '';
+  },
+  env: (shell, args) => Object.entries(shell.env).map(([k, v]) => k + '=' + v).join('\r\n'),
+  printenv: (shell, args) => JSShellCommands.env(shell, args),
+  clear: (shell, args, term) => { term.clear(); return null; },
+  cls: (shell, args, term) => JSShellCommands.clear(shell, args, term),
+  'echo-color': (shell, args) => '\x1b[31mR\x1b[32mG\x1b[33mY\x1b[34mB\x1b[35mM\x1b[36mC\x1b[0m',
+  node: (shell, args) => {
+    const code = args.join(' ');
+    if (!code) return '\x1b[33mUsage: node <code> | Example: node 2+2\x1b[0m';
+    try {
+      const logs = [];
+      const mockConsole = {
+        log: (...a) => logs.push(a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')),
+        warn: (...a) => logs.push('\x1b[33m⚠ ' + a.join(' ') + '\x1b[0m'),
+        error: (...a) => logs.push('\x1b[31m❌ ' + a.join(' ') + '\x1b[0m')
+      };
+      const fn = new Function('console', 'return (function(){' + (code.includes('return') || code.includes(';') || code.includes('console') ? code : 'return ' + code) + '})()');
+      const ret = fn(mockConsole);
+      if (ret !== undefined && logs.length === 0) logs.push(typeof ret === 'object' ? JSON.stringify(ret, null, 2) : String(ret));
+      return logs.length ? logs.join('\r\n') : '\x1b[90m(no output)\x1b[0m';
+    } catch (e) {
+      return '\x1b[31m' + e.message + '\x1b[0m';
+    }
+  },
+  js: (shell, args) => JSShellCommands.node(shell, args),
+  python: (shell, args) => '\x1b[33m🐍 Python needs Alpine Linux (Android only). Falling back...\x1b[0m\r\n\x1b[90mUse: node for JavaScript execution\x1b[0m',
+  python3: (shell, args) => JSShellCommands.python(shell, args),
+  py: (shell, args) => JSShellCommands.python(shell, args),
+  calc: (shell, args) => {
+    try {
+      return '= ' + new Function('return ' + args.join(' '))();
+    } catch (e) {
+      return '\x1b[31mInvalid expression\x1b[0m';
+    }
+  },
+  bc: (shell, args) => JSShellCommands.calc(shell, args),
+  run: (shell, args) => {
+    const f = args[0] || FileManager.activeFile;
+    if (!f) return '\x1b[31mNo file to run\x1b[0m';
+    document.getElementById('run-btn')?.click();
+    return '\x1b[32m▶ Running ' + f + '\x1b[0m';
+  },
+  open: (shell, args) => {
+    const f = args[0];
+    if (!f) return '\x1b[31mUsage: open <file>\x1b[0m';
+    const real = shell._resolve(f);
+    if (real !== null) {
+      FileManager.openFile(real);
+      return '\x1b[32mOpened ' + f + '\x1b[0m';
+    }
+    return '\x1b[31m' + f + ': not found\x1b[0m';
+  },
+  edit: (shell, args) => JSShellCommands.open(shell, args),
+  save: (shell, args) => {
+    FileManager.save();
+    return '\x1b[32m✅ Saved ' + (FileManager.activeFile || 'none') + '\x1b[0m';
+  },
+  new: (shell, args) => {
+    const n = args[0];
+    if (!n) return '\x1b[31mUsage: new <file>\x1b[0m';
+    FileManager.files[n] = '';
+    FileManager.openFile(n);
+    return '\x1b[32mCreated ' + n + '\x1b[0m';
+  },
+  write: (shell, args) => {
+    const fn = args[0];
+    const _content = args.slice(1).join(' ');
+    if (!fn) return '\x1b[31mUsage: write <file> <content>\x1b[0m';
+    FileManager.files[fn] = _content;
+    FileManager.renderSidebar?.();
+    return '\x1b[32mWrote ' + fn + '\x1b[0m';
+  },
+  files: (shell, args) => Object.keys(FileManager.files || {}).join('\r\n') || '\x1b[90m(no files)\x1b[0m',
+  theme: (shell, args) => {
+    const t = args[0];
+    if (!t) return 'Available: ' + ThemeService.getList().map(x => x.id).join(', ');
+    ThemeService.apply(t, EditorManager.view);
+    return '\x1b[32m🎨 Theme: ' + t + '\x1b[0m';
+  },
+  git: (shell, args) => {
+    const sub = args[0];
+    if (sub === 'status') document.getElementById('git-status-btn')?.click();
+    else if (sub === 'push') document.getElementById('git-push-btn')?.click();
+    return '\x1b[36mgit ' + (sub || '') + ' → check Git panel\x1b[0m';
+  },
+  lint: (shell, args) => {
+    EditorManager._runLint?.();
+    return '\x1b[36mLinting active file...\x1b[0m';
+  },
+  fmt: (shell, args) => {
+    EditorManager._runFormat?.();
+    return '\x1b[36mFormatting...\x1b[0m';
+  },
+  format: (shell, args) => JSShellCommands.fmt(shell, args),
+  info: (shell, args) => [
+    '\x1b[36m═══ CodePocket v2.0 ═══\x1b[0m',
+    'Files: ' + Object.keys(FileManager.files || {}).length,
+    'Active: ' + (FileManager.activeFile || 'none'),
+    'Platform: ' + (isNative() ? 'Android Native' : 'Web/Browser'),
+    'Alpine: ' + (TerminalManager.prootAvailable ? '✅ Available' : '❌ Using JSShell'),
+    'Storage: localStorage + IndexedDB'
+  ].join('\r\n'),
+  neofetch: (shell, args) => [
+    '\x1b[36m   ___          _\x1b[0m',
+    '\x1b[36m  / __\\___   __| | ___\x1b[0m  \x1b[33mcoder@codepocket\x1b[0m',
+    '\x1b[36m / /  / _ \\ / _` |/ _ \\\x1b[0m  \x1b[90m─────────────────\x1b[0m',
+    '\x1b[36m/ /__| (_) | (_| |  __/\x1b[0m  OS: CodePocket v2.0',
+    '\x1b[36m\\____/\\___/ \\__,_|\\___|\x1b[0m  Shell: JSShell',
+    '                         Files: ' + Object.keys(FileManager.files || {}).length
+  ].join('\r\n'),
+  help: (shell, args) => [
+    '\x1b[33m═══════ CodePocket Terminal Commands ═══════\x1b[0m',
+    '\x1b[36mFiles:\x1b[0m  ls, cat, touch, rm, cp, mv, find, head, tail, wc, grep',
+    '\x1b[36mEditor:\x1b[0m open, edit, new, save, write, run, lint, fmt',
+    '\x1b[36mCode:\x1b[0m   node <js>, calc <expr>',
+    '\x1b[36mSystem:\x1b[0m pwd, cd, echo, env, export, alias, date, whoami, history',
+    '\x1b[36mTools:\x1b[0m  theme <name>, git status, clear, info, neofetch',
+    '\x1b[90mTip: echo text > file.txt  |  node 2+2  |  grep word\x1b[0m'
+  ].join('\r\n'),
+  '?': (shell, args) => JSShellCommands.help(shell, args),
+  exit: (shell, args) => '\x1b[90mTerminal stays open. Use the ✕ tab button to close.\x1b[0m'
+};
+
 const JSShell={
   cwd:'/',history:[],histIndex:-1,inputBuf:'',aliases:{},
   env:{TERM:'xterm-256color',SHELL:'/bin/jsh',USER:'coder',HOME:'/home/coder',PWD:'/'},
@@ -237,72 +509,12 @@ const JSShell={
     const parts=cmd.match(/(?:[^\s"]+|"[^"]*")+/g)||[];
     const c=parts[0];const args=parts.slice(1).map(a=>a.replace(/^"|"$/g,''));
     let out='';
-    switch(c){
-      case 'ls':case 'dir':{
-        const all=Object.keys(FileManager.files||{});
-        const longFmt=args.includes('-l')||args.includes('-la')||args.includes('-al');
-        if(!all.length){out='\x1b[90m(empty - use: touch file.js)\x1b[0m';break;}
-        if(longFmt){out=all.map(f=>{const sz=(FileManager.files[f]||'').length;return '\x1b[90m-rw-r--r-- 1 coder coder '+String(sz).padStart(6)+'\x1b[0m \x1b[36m'+f+'\x1b[0m';}).join('\r\n');}
-        else{out=all.map(f=>{const ext=(f.split('.').pop()||'').toLowerCase();const icons={js:'🟨',ts:'🔷',html:'🌐',css:'🎨',py:'🐍',java:'☕',cpp:'⚙️',c:'⚙️',md:'📝',json:'📋',go:'🐹',rs:'🦀',php:'🐘',sql:'🗄️',sh:'📜',vue:'💚'};return '\x1b[36m'+(icons[ext]||'📄')+' '+f+'\x1b[0m';}).join('  ');}break;}
-      case 'pwd':out=this.cwd;break;
-      case 'cd':{const d=args[0]||'/';if(d==='..'){this.cwd=this.cwd.split('/').slice(0,-1).join('/')||'/';}else if(d==='~'||d==='/'){this.cwd='/';}else{this.cwd=d.startsWith('/')?d:(this.cwd==='/'?'/':this.cwd+'/')+d;}this.env.PWD=this.cwd;out='';break;}
-      case 'cat':{const fname=args[0]||'';const real=this._resolve(fname);if(real!==null)out=FileManager.files[real];else out='\x1b[31mcat: '+fname+': No such file\x1b[0m';break;}
-      case 'echo':{
-        let text=args.join(' ');
-        text=text.replace(/\$(\w+)/g,(m,k)=>this.env[k]||'');
-        if(args.includes('>')||args.includes('>>')){const idx=args.findIndex(a=>a==='>'||a==='>>');const fn=args[idx+1];const content=args.slice(0,idx).join(' ');if(fn){const append=args[idx]==='>>';FileManager.files[fn]=(append&&FileManager.files[fn]?FileManager.files[fn]+'\n':'')+content;FileManager.renderSidebar?.();out='\x1b[32mWrote to '+fn+'\x1b[0m';}}
-        else out=text;break;}
-      case 'touch':{const fn=args[0];if(!fn){out='\x1b[31mUsage: touch <file>\x1b[0m';break;}if(!(fn in FileManager.files))FileManager.files[fn]='';FileManager.renderSidebar?.();out='\x1b[32mCreated '+fn+'\x1b[0m';break;}
-      case 'mkdir':{out='\x1b[90mmkdir: virtual FS is flat (files only)\x1b[0m';break;}
-      case 'cp':{const[s,d]=args;const real=this._resolve(s);if(real===null){out='\x1b[31mcp: '+s+': not found\x1b[0m';break;}FileManager.files[d]=FileManager.files[real];FileManager.renderSidebar?.();out='\x1b[32mCopied '+s+' -> '+d+'\x1b[0m';break;}
-      case 'mv':{const[s,d]=args;const real=this._resolve(s);if(real===null){out='\x1b[31mmv: '+s+': not found\x1b[0m';break;}FileManager.files[d]=FileManager.files[real];delete FileManager.files[real];FileManager.renderSidebar?.();out='\x1b[32mMoved '+s+' -> '+d+'\x1b[0m';break;}
-      case 'rm':case 'del':{const f=args[0];if(!f){out='\x1b[31mUsage: rm <file>\x1b[0m';break;}const real=this._resolve(f);if(real!==null){delete FileManager.files[real];FileManager.renderSidebar?.();out='\x1b[32mDeleted '+f+'\x1b[0m';}else out='\x1b[31mrm: '+f+': not found\x1b[0m';break;}
-      case 'grep':{const pat=args[0];const fn=args[1];if(!pat){out='\x1b[31mUsage: grep <pattern> [file]\x1b[0m';break;}const search=(name,txt)=>{const m=[];txt.split('\n').forEach((l,i)=>{if(l.includes(pat))m.push('\x1b[36m'+name+':'+(i+1)+'\x1b[0m: '+l.replace(pat,'\x1b[33m'+pat+'\x1b[0m'));});return m;};let res=[];if(fn){const real=this._resolve(fn);if(real!==null)res=search(fn,FileManager.files[real]);}else{Object.entries(FileManager.files).forEach(([n,t])=>res.push(...search(n,t)));}out=res.length?res.join('\r\n'):'\x1b[90m(no matches)\x1b[0m';break;}
-      case 'wc':{const fn=args[0];const real=this._resolve(fn);if(real===null){out='\x1b[31mwc: '+fn+': not found\x1b[0m';break;}const t=FileManager.files[real];out='  '+t.split('\n').length+' lines  '+t.split(/\s+/).filter(Boolean).length+' words  '+t.length+' chars  '+fn;break;}
-      case 'head':{const fn=args[args.length-1];const real=this._resolve(fn);if(real===null){out='\x1b[31mhead: not found\x1b[0m';break;}out=FileManager.files[real].split('\n').slice(0,10).join('\r\n');break;}
-      case 'tail':{const fn=args[args.length-1];const real=this._resolve(fn);if(real===null){out='\x1b[31mtail: not found\x1b[0m';break;}out=FileManager.files[real].split('\n').slice(-10).join('\r\n');break;}
-      case 'find':{const pat=args[0]||'';out=Object.keys(FileManager.files).filter(f=>f.includes(pat)).map(f=>'./'+f).join('\r\n')||'\x1b[90m(none)\x1b[0m';break;}
-      case 'date':out=new Date().toString();break;
-      case 'whoami':out='coder';break;
-      case 'hostname':out='codepocket';break;
-      case 'uname':out='CodePocket JSShell 2.0 ('+(isNative()?'Android':'Web')+')';break;
-      case 'history':out=this.history.slice(0,20).map((h,i)=>'  '+(i+1)+'  '+h).join('\r\n');break;
-      case 'alias':{if(!args.length){out=Object.entries(this.aliases).map(([k,v])=>k+'='+v).join('\r\n')||'\x1b[90m(no aliases)\x1b[0m';}else{const[k,...v]=args.join(' ').split('=');this.aliases[k.trim()]=v.join('=').replace(/^['"]|['"]$/g,'');out='\x1b[32malias set\x1b[0m';}break;}
-      case 'export':{const[k,...v]=args.join(' ').split('=');if(k)this.env[k.trim()]=v.join('=');out='';break;}
-      case 'env':case 'printenv':out=Object.entries(this.env).map(([k,v])=>k+'='+v).join('\r\n');break;
-      case 'clear':case 'cls':term.clear();return;
-      case 'echo-color':out='\x1b[31mR\x1b[32mG\x1b[33mY\x1b[34mB\x1b[35mM\x1b[36mC\x1b[0m';break;
-      case 'node':case 'js':{
-        const code=args.join(' ');
-        if(!code){out='\x1b[33mUsage: node <code> | Example: node 2+2\x1b[0m';break;}
-        try{const logs=[];const mockConsole={log:(...a)=>logs.push(a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')),warn:(...a)=>logs.push('\x1b[33m⚠ '+a.join(' ')+'\x1b[0m'),error:(...a)=>logs.push('\x1b[31m❌ '+a.join(' ')+'\x1b[0m')};const fn=new Function('console','return (function(){'+(code.includes('return')||code.includes(';')||code.includes('console')?code:'return '+code)+'})()');const ret=fn(mockConsole);if(ret!==undefined&&logs.length===0)logs.push(typeof ret==='object'?JSON.stringify(ret,null,2):String(ret));out=logs.length?logs.join('\r\n'):'\x1b[90m(no output)\x1b[0m';}catch(e){out='\x1b[31m'+e.message+'\x1b[0m';}break;}
-      case 'python':case 'python3':case 'py':out='\x1b[33m🐍 Python needs Alpine Linux (Android only). Falling back...\x1b[0m\r\n\x1b[90mUse: node for JavaScript execution\x1b[0m';break;
-      case 'calc':case 'bc':{try{out='= '+new Function('return '+args.join(' '))();}catch(e){out='\x1b[31mInvalid expression\x1b[0m';}break;}
-      case 'run':{const f=args[0]||FileManager.activeFile;if(!f){out='\x1b[31mNo file to run\x1b[0m';break;}document.getElementById('run-btn')?.click();out='\x1b[32m▶ Running '+f+'\x1b[0m';break;}
-      case 'open':case 'edit':{const f=args[0];if(!f){out='\x1b[31mUsage: open <file>\x1b[0m';break;}const real=this._resolve(f);if(real!==null){FileManager.openFile(real);out='\x1b[32mOpened '+f+'\x1b[0m';}else out='\x1b[31m'+f+': not found\x1b[0m';break;}
-      case 'save':{FileManager.save();out='\x1b[32m✅ Saved '+(FileManager.activeFile||'none')+'\x1b[0m';break;}
-      case 'new':{const n=args[0];if(!n){out='\x1b[31mUsage: new <file>\x1b[0m';break;}FileManager.files[n]='';FileManager.openFile(n);out='\x1b[32mCreated '+n+'\x1b[0m';break;}
-      case 'write':{const fn=args[0];const content=args.slice(1).join(' ');if(!fn){out='\x1b[31mUsage: write <file> <content>\x1b[0m';break;}FileManager.files[fn]=content;FileManager.renderSidebar?.();out='\x1b[32mWrote '+fn+'\x1b[0m';break;}
-      case 'files':out=Object.keys(FileManager.files||{}).join('\r\n')||'\x1b[90m(no files)\x1b[0m';break;
-      case 'theme':{const t=args[0];if(!t){out='Available: '+ThemeService.getList().map(x=>x.id).join(', ');break;}ThemeService.apply(t,EditorManager.view);out='\x1b[32m🎨 Theme: '+t+'\x1b[0m';break;}
-      case 'git':{const sub=args[0];if(sub==='status')document.getElementById('git-status-btn')?.click();else if(sub==='push')document.getElementById('git-push-btn')?.click();out='\x1b[36mgit '+(sub||'')+' → check Git panel\x1b[0m';break;}
-      case 'lint':{EditorManager._runLint?.();out='\x1b[36mLinting active file...\x1b[0m';break;}
-      case 'fmt':case 'format':{EditorManager._runFormat?.();out='\x1b[36mFormatting...\x1b[0m';break;}
-      case 'info':out=['\x1b[36m═══ CodePocket v2.0 ═══\x1b[0m','Files: '+Object.keys(FileManager.files||{}).length,'Active: '+(FileManager.activeFile||'none'),'Platform: '+(isNative()?'Android Native':'Web/Browser'),'Alpine: '+(TerminalManager.prootAvailable?'✅ Available':'❌ Using JSShell'),'Storage: localStorage + IndexedDB'].join('\r\n');break;
-      case 'neofetch':out=['\x1b[36m   ___          _\x1b[0m','\x1b[36m  / __\\___   __| | ___\x1b[0m  \x1b[33mcoder@codepocket\x1b[0m','\x1b[36m / /  / _ \\ / _` |/ _ \\\x1b[0m  \x1b[90m─────────────────\x1b[0m','\x1b[36m/ /__| (_) | (_| |  __/\x1b[0m  OS: CodePocket v2.0','\x1b[36m\\____/\\___/ \\__,_|\\___|\x1b[0m  Shell: JSShell','                         Files: '+Object.keys(FileManager.files||{}).length].join('\r\n');break;
-      case 'help':case '?':
-        out=['\x1b[33m═══════ CodePocket Terminal Commands ═══════\x1b[0m',
-          '\x1b[36mFiles:\x1b[0m  ls, cat, touch, rm, cp, mv, find, head, tail, wc, grep',
-          '\x1b[36mEditor:\x1b[0m open, edit, new, save, write, run, lint, fmt',
-          '\x1b[36mCode:\x1b[0m   node <js>, calc <expr>',
-          '\x1b[36mSystem:\x1b[0m pwd, cd, echo, env, export, alias, date, whoami, history',
-          '\x1b[36mTools:\x1b[0m  theme <name>, git status, clear, info, neofetch',
-          '\x1b[90mTip: echo text > file.txt  |  node 2+2  |  grep word\x1b[0m'].join('\r\n');break;
-      case 'exit':out='\x1b[90mTerminal stays open. Use the ✕ tab button to close.\x1b[0m';break;
-      default:
-        out='\x1b[31m'+c+': command not found\x1b[0m \x1b[90m(type help)\x1b[0m';
+    if (JSShellCommands.hasOwnProperty(c)) {
+      out = JSShellCommands[c](this, args, term);
+    } else {
+      out='\x1b[31m'+c+': command not found\x1b[0m \x1b[90m(type help)\x1b[0m';
     }
-    if(out!=='')term.writeln('\r\n'+out);
+    if(out!==null && out!=='')term.writeln('\r\n'+out);
   },
 };
 
