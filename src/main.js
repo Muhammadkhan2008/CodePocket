@@ -78,7 +78,7 @@ const FileManager={
         'style.css':'body{font-family:sans-serif;background:#1e1e2e;color:#cdd6f4;margin:20px;}\nh1{color:#89b4fa;}',
         'script.js':'// CodePocket v2.0\nconsole.log("Hello World!");\nfunction greet(n){return `Hello, ${n}!`;}\nconsole.log(greet("Developer"));'
       };
-      for(const[p,c]of Object.entries(this.files))await StorageService.saveFile(p,c);
+      await Promise.all(Object.entries(this.files).map(([p,c])=>StorageService.saveFile(p,c)));
     }
     this.activeFile=Object.keys(this.files)[0]||'';
     this.renderSidebar();this._bindEvents();
