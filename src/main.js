@@ -491,7 +491,7 @@ document.getElementById('close-terminal-btn')?.addEventListener('click',()=>Term
 
 // ═══ SETTINGS MANAGER ═══
 const SettingsManager={
-  DEFAULTS:{editorFontSize:14,termFontSize:14,theme:'catppuccin-mocha',aiProvider:'gemini',aiKey:'',gitToken:'',gitOwner:'',gitRepo:''},
+  DEFAULTS:{editorFontSize:14,termFontSize:14,theme:'catppuccin-mocha',aiProvider:'gemini',gitToken:'',gitOwner:'',gitRepo:''},
   load(){try{return{...this.DEFAULTS,...JSON.parse(localStorage.getItem('cp_settings')||'{}')};}catch{return{...this.DEFAULTS};}},
   save(s){try{localStorage.setItem('cp_settings',JSON.stringify(s));}catch(e){}},
   set(key,val){const s=this.load();s[key]=val;this.save(s);},
@@ -501,11 +501,11 @@ const SettingsManager={
 // ═══ UI MANAGER ═══
 const UIManager={
   customCommands:{},
-  init(){
+  async init(){
     this._setupActivityBar();this._setupDropdowns();this._setupPlugins();
     this._setupSettings();this._setupSearch();this._setupCommandPalette();
     this._setupMobileKeys();this._setupFTPPanel();this._setupGitPanel();
-    this._setupAIPanel();this._setupThemePanel();this._setupProfile();
+    await this._setupAIPanel();this._setupThemePanel();this._setupProfile();
     document.getElementById('hamburger-btn')?.addEventListener('click',()=>document.getElementById('left-sidebar')?.classList.toggle('hidden-mobile'));
   },
   _setupActivityBar(){
@@ -592,9 +592,9 @@ const UIManager={
     document.getElementById('git-push-btn')?.addEventListener('click',async()=>{if(!FileManager.activeFile)return TerminalManager.print('No active file','error');const msg=prompt('Commit message:','✏️ Update '+FileManager.activeFile+' via CodePocket');if(!msg)return;const r=await GitService.writeFile(FileManager.activeFile,FileManager.getCurrentContent(),msg);TerminalManager.print(r.ok?r.message:r.error,r.ok?'success':'error');});
     document.getElementById('git-commits-btn')?.addEventListener('click',async()=>{const r=await GitService.getCommits(10);if(!r.ok)return TerminalManager.print('Git: '+r.error,'error');TerminalManager.print('\u{1F4DC} Last '+r.commits.length+' commits:');r.commits.forEach(c=>TerminalManager.print('  '+c.sha+' - '+c.message+' ('+c.author+', '+c.date+')'));});
   },
-  _setupAIPanel(){
-    AIService.loadApiKey();const s=SettingsManager.load();const sv=(id,v)=>{const el=document.getElementById(id);if(el&&v)el.value=v;};sv('ai-key-input',s.aiKey);sv('ai-provider-select',s.aiProvider);
-    document.getElementById('ai-save-key-btn')?.addEventListener('click',()=>{const key=document.getElementById('ai-key-input')?.value?.trim();const provider=document.getElementById('ai-provider-select')?.value||'gemini';if(!key)return TerminalManager.print('Enter API key','error');AIService.setApiKey(key,provider);SettingsManager.set('aiKey',key);SettingsManager.set('aiProvider',provider);TerminalManager.print('✅ '+provider+' key saved!','success');});
+  async _setupAIPanel(){
+    const aiKey = await AIService.loadApiKey();const s=SettingsManager.load();const sv=(id,v)=>{const el=document.getElementById(id);if(el&&v)el.value=v;};sv('ai-key-input',aiKey);sv('ai-provider-select',s.aiProvider);
+    document.getElementById('ai-save-key-btn')?.addEventListener('click',async ()=>{const key=document.getElementById('ai-key-input')?.value?.trim();const provider=document.getElementById('ai-provider-select')?.value||'gemini';if(!key)return TerminalManager.print('Enter API key','error');await AIService.setApiKey(key,provider);SettingsManager.set('aiProvider',provider);TerminalManager.print('✅ '+provider+' key saved!','success');});
     const sendMsg=async()=>{
       const input=document.getElementById('ai-input');const msg=input?.value?.trim();if(!msg)return;input.value='';
       const chat=document.getElementById('ai-chat');
@@ -1095,7 +1095,7 @@ const ExtSettings = {
   await FileManager.init();
   EditorManager.init();
   await TerminalManager.init();
-  UIManager.init();
+  await UIManager.init();
   ShortcutManager.attach();
   WorkspaceSync.autoSave();
   if(FileManager.activeFile)EditorManager.setContent(FileManager.files[FileManager.activeFile],FileManager.activeFile);

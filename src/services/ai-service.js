@@ -1,3 +1,5 @@
+import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
+
 // ==========================================
 // AI SERVICE - Real Implementation
 // ==========================================
@@ -7,22 +9,27 @@ export const AIService = {
   model: 'gemini-1.5-flash',
   history: [],
 
-  setApiKey(key, provider = 'gemini') {
+  async setApiKey(key, provider = 'gemini') {
     this.apiKey = key;
     this.provider = provider;
-    localStorage.setItem('cp_ai_key', key);
+    await SecureStoragePlugin.set({ key: 'cp_ai_key', value: key });
     localStorage.setItem('cp_ai_provider', provider);
     return { ok: true, message: `✅ ${provider} API key saved` };
   },
 
-  loadApiKey() {
-    this.apiKey = localStorage.getItem('cp_ai_key') || '';
+  async loadApiKey() {
+    try {
+      const res = await SecureStoragePlugin.get({ key: 'cp_ai_key' });
+      this.apiKey = res.value || '';
+    } catch (e) {
+      this.apiKey = '';
+    }
     this.provider = localStorage.getItem('cp_ai_provider') || 'gemini';
     return this.apiKey;
   },
 
   async chat(userMessage, codeContext = '') {
-    this.loadApiKey();
+    await this.loadApiKey();
     if (!this.apiKey) return { ok: false, error: '⚠️ No API key set. Add in Settings → AI.' };
 
     const systemPrompt = `You are CodePocket AI, an expert coding assistant embedded in a mobile code editor.
