@@ -226,6 +226,25 @@ const JSShell={
     if(p in FileManager.files)return p;
     return null;
   },
+  _executeScript(code) {
+    try {
+      const logs = [];
+      const mockConsole = {
+        log: (...a) => logs.push(a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')),
+        warn: (...a) => logs.push('\x1b[33m⚠ ' + a.join(' ') + '\x1b[0m'),
+        error: (...a) => logs.push('\x1b[31m❌ ' + a.join(' ') + '\x1b[0m')
+      };
+      const wrapper = (code.includes('return') || code.includes(';') || code.includes('console') ? code : 'return ' + code);
+      const fn = new Function('console', 'return (function(){\n' + wrapper + '\n})()');
+      const ret = fn(mockConsole);
+      if (ret !== undefined && logs.length === 0) {
+        logs.push(typeof ret === 'object' ? JSON.stringify(ret, null, 2) : String(ret));
+      }
+      return logs.length ? logs.join('\r\n') : '\x1b[90m(no output)\x1b[0m';
+    } catch (e) {
+      return '\x1b[31m' + e.message + '\x1b[0m';
+    }
+  },
   run(cmd,term){
     cmd=cmd.trim();if(!cmd)return;
     this.history.unshift(cmd);this.histIndex=-1;
@@ -275,7 +294,9 @@ const JSShell={
       case 'node':case 'js':{
         const code=args.join(' ');
         if(!code){out='\x1b[33mUsage: node <code> | Example: node 2+2\x1b[0m';break;}
-        try{const logs=[];const mockConsole={log:(...a)=>logs.push(a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' ')),warn:(...a)=>logs.push('\x1b[33m⚠ '+a.join(' ')+'\x1b[0m'),error:(...a)=>logs.push('\x1b[31m❌ '+a.join(' ')+'\x1b[0m')};const fn=new Function('console','return (function(){'+(code.includes('return')||code.includes(';')||code.includes('console')?code:'return '+code)+'})()');const ret=fn(mockConsole);if(ret!==undefined&&logs.length===0)logs.push(typeof ret==='object'?JSON.stringify(ret,null,2):String(ret));out=logs.length?logs.join('\r\n'):'\x1b[90m(no output)\x1b[0m';}catch(e){out='\x1b[31m'+e.message+'\x1b[0m';}break;}
+        out=this._executeScript(code);
+        break;
+      }
       case 'python':case 'python3':case 'py':out='\x1b[33m🐍 Python needs Alpine Linux (Android only). Falling back...\x1b[0m\r\n\x1b[90mUse: node for JavaScript execution\x1b[0m';break;
       case 'calc':case 'bc':{try{out='= '+new Function('return '+args.join(' '))();}catch(e){out='\x1b[31mInvalid expression\x1b[0m';}break;}
       case 'run':{const f=args[0]||FileManager.activeFile;if(!f){out='\x1b[31mNo file to run\x1b[0m';break;}document.getElementById('run-btn')?.click();out='\x1b[32m▶ Running '+f+'\x1b[0m';break;}
@@ -300,7 +321,12 @@ const JSShell={
           '\x1b[90mTip: echo text > file.txt  |  node 2+2  |  grep word\x1b[0m'].join('\r\n');break;
       case 'exit':out='\x1b[90mTerminal stays open. Use the ✕ tab button to close.\x1b[0m';break;
       default:
-        out='\x1b[31m'+c+': command not found\x1b[0m \x1b[90m(type help)\x1b[0m';
+        const real=this._resolve(c);
+        if(real!==null) {
+          out = this._executeScript(FileManager.files[real]);
+        } else {
+          out='\x1b[31m'+c+': command not found\x1b[0m \x1b[90m(type help)\x1b[0m';
+        }
     }
     if(out!=='')term.writeln('\r\n'+out);
   },
