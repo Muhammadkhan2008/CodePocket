@@ -56,7 +56,7 @@ export const DebugService = {
           }
         }
 
-        // TODO/FIXME comments
+        // Detect task markers
         if (/\/\/\s*(TODO|FIXME|HACK|XXX)/i.test(line)) {
           issues.push({ line: lineNum, type: 'info', message: line.trim().replace('//', '').trim() });
         }
