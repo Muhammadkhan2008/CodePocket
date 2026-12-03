@@ -7,5 +7,8 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 3000
   },
-  server: { host: true }
+  server: { host: true },
+  test: {
+    environment: 'jsdom'
+  }
 });
